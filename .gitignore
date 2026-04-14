@@ -1,0 +1,29 @@
+# ── Secrets ───────────────────────────────────────────────────────────────────
+# Live .env (copy of .env.example with real values — never commit this)
+.env
+
+# TLS certificates and private keys
+certs/*.key
+certs/*.pem
+certs/*.crt
+certs/*.p12
+
+# ── Local model files ─────────────────────────────────────────────────────────
+# Use the Docker named volume (llamarunner_hf_cache) instead.
+# Place files in models/ only if you want to override HF download with a local GGUF.
+models/*.gguf
+models/*.bin
+models/*.safetensors
+
+# ── Raw sources — DO NOT ignore ───────────────────────────────────────────────
+# raw/ must be committed. It is the immutable source-of-truth layer for the wiki.
+# (No ignore rules needed; this comment is here as a reminder.)
+
+# ── OS and editor artifacts ───────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/

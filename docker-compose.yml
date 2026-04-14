@@ -1,0 +1,95 @@
+services:
+
+  # ── Single-model mode ───────────────────────────────────────────────────────
+  # Runs Gemma 4 E2B as the sole model served on port 8080.
+  # Usage: docker compose --profile server up -d
+  llama-server:
+    profiles: ["server"]
+    image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
+    restart: unless-stopped
+    ports:
+      - "${LLAMA_HOST_PORT:-8080}:8080"
+    volumes:
+      # Named volume: HuggingFace model cache (persists across restarts)
+      - hf_cache:/root/.cache/huggingface
+      # Named volume: llama.cpp runtime cache (prompt cache, slot saves)
+      - llama_cache:/root/.cache/llama.cpp
+      # Optional: place local GGUF files here as an alternative to HF download
+      - ./models:/models:ro
+      # TLS certificates (see certs/README.md to enable)
+      - ./certs:/certs:ro
+    env_file:
+      # Shared: LLAMA_API_KEY, HF_TOKEN, LLAMA_IMAGE, LLAMA_HOST_PORT
+      - .env
+      # Model-specific: LLAMA_ARG_HF_REPO, context, GPU layers, multimodal flags
+      - env/gemma4-e2b.cuda.env
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      # Server is ready when /health returns 200. Model download may take several
+      # minutes on first start — start_period accommodates that.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # ── Router mode ─────────────────────────────────────────────────────────────
+  # Runs llama-server in router mode: no fixed model. Routes requests to child
+  # processes loaded from config/models.ini (Gemma 4 E2B + embed + reranker).
+  # Usage: docker compose --profile router up -d
+  llama-router:
+    profiles: ["router"]
+    image: ${LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
+    restart: unless-stopped
+    ports:
+      - "${LLAMA_HOST_PORT:-8080}:8080"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - llama_cache:/root/.cache/llama.cpp
+      - ./models:/models:ro
+      # Router preset file (config/models.ini)
+      - ./config:/config:ro
+      - ./certs:/certs:ro
+    env_file:
+      - .env
+      - env/router.env
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      # The router process itself starts fast; model loading happens on demand.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+volumes:
+  # HuggingFace model cache — survives container removal and image upgrades.
+  # Remove with: docker volume rm llamarunner_hf_cache
+  hf_cache:
+    name: llamarunner_hf_cache
+
+  # llama.cpp runtime cache (prompt cache, slot KV saves).
+  llama_cache:
+    name: llamarunner_llama_cache
